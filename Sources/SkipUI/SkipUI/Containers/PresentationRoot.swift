@@ -28,8 +28,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 
 /// The root of a presentation, such as the root presentation or a sheet.
 /// - Parameter animatesKeyboardInsets: Whether content follows the keyboard's animation frame by frame.
-///   Pass false to move content once to the keyboard's final position, which avoids recomposing the
-///   presentation on every frame of the keyboard animation.
+///   Pass false to resize content once per keyboard transition, which avoids recomposing the
+///   presentation on every frame of the keyboard animation. The keyboard then slides over content
+///   that stays in place, and sheets shown from this presentation inherit the setting.
 @Composable public func PresentationRoot(defaultColorScheme: ColorScheme? = nil, backgroundColor: Color? = nil, absoluteSystemBarEdges systemBarEdges: Edge.Set = .all, animatesKeyboardInsets: Bool = true, context: ComposeContext, content: @Composable (ComposeContext) -> Void) {
     // SKIP INSERT: val providedKeyboardAnimation = LocalAnimatesKeyboardInsets provides animatesKeyboardInsets
     CompositionLocalProvider(providedKeyboardAnimation) {

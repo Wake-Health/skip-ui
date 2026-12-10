@@ -100,7 +100,10 @@ private let AlertDialogMaxWidth: Dp = 560.dp
     let isPresentedValue = isPresented.get()
     let presentingKeyboardController = LocalSoftwareKeyboardController.current
     let restoreKeyboard = remember { mutableStateOf(false) }
-    let keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    // The inset is read when the sheet is presented, not during composition, so the host does not
+    // recompose on every frame of the keyboard animation
+    let presentingKeyboardInsets = WindowInsets.ime
+    let presentingDensity = LocalDensity.current
     let windowFocused = LocalWindowInfo.current.isWindowFocused
     let presentationVisible = isPresentedValue || sheetState.isVisible
     LaunchedEffect(presentationVisible, windowFocused) {
@@ -112,7 +115,7 @@ private let AlertDialogMaxWidth: Dp = 560.dp
     if isPresentedValue {
         LaunchedEffect(true) {
             // Preserve the presenting field's focus and restore its keyboard after dismissal.
-            restoreKeyboard.value = keyboardVisible
+            restoreKeyboard.value = presentingKeyboardInsets.getBottom(presentingDensity) > 0
             presentingKeyboardController?.hide()
         }
     }
@@ -120,6 +123,8 @@ private let AlertDialogMaxWidth: Dp = 560.dp
         // Don't fully evaluate content until we set up the presented environment. For now we just want
         // to get at the modifiers to look for `BackDismissDisabled`
         let contentRenderables = ComposeBuilder.from(content).Evaluate(context: context, options: EvaluateOptions(isKeepNonModified: true).value)
+        // A sheet follows the keyboard the same way as the presentation that shows it
+        let animatesKeyboardInsets = LocalAnimatesKeyboardInsets.current
         let topInset = remember { mutableStateOf(0.dp) }
         let density = LocalDensity.current
         let handleHeight = isFullScreen ? 0.dp : 8.dp
@@ -222,7 +227,7 @@ private let AlertDialogMaxWidth: Dp = 560.dp
                 let stateSaver = remember { ComposeStateSaver() }
                 let presentationContext = context.content(stateSaver: stateSaver)
                 // Place inside of ModalBottomSheet, which renders content async
-                PresentationRoot(backgroundColor: presentationColor, context: presentationContext, absoluteSystemBarEdges: systemBarEdges) { context in
+                PresentationRoot(backgroundColor: presentationColor, context: presentationContext, absoluteSystemBarEdges: systemBarEdges, animatesKeyboardInsets: animatesKeyboardInsets) { context in
                     EnvironmentValues.shared.setValues {
                         if !isFullScreen {
                             $0.set_sheetDepth(sheetDepth + 1)

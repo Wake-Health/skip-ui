@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationSource
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -48,24 +49,28 @@ struct KeyboardDismissingNestedScrollConnection: NestedScrollConnection {
     }
 }
 
+/// Whether keyboard insets follow the keyboard's animation frame by frame.
+///
+/// When false, keyboard insets only change when the keyboard settles: they stay where they are while
+/// the keyboard slides in over the content, and drop as soon as it starts to hide. Layouts that depend
+/// on the keyboard then recompose once per transition instead of on every animation frame.
+let LocalAnimatesKeyboardInsets: ProvidableCompositionLocal<Bool> = staticCompositionLocalOf { true }
+
 /// Returns keyboard insets owned by the current window.
 ///
 /// - Returns: Insets that follow this window's keyboard without adopting another window's keyboard.
-/// Whether keyboard insets follow the keyboard's animation frame by frame.
-///
-/// When false, keyboard insets report the animation's target, so layouts that depend on the keyboard
-/// change once when the keyboard starts to move instead of recomposing on every animation frame.
-let LocalAnimatesKeyboardInsets: ProvidableCompositionLocal<Bool> = staticCompositionLocalOf { true }
-
 // SKIP INSERT: @OptIn(ExperimentalLayoutApi::class)
 @Composable func windowKeyboardInsets() -> WindowInsets {
     let windowInfo = LocalWindowInfo.current
     let view = LocalView.current
-    let keyboardInsets = LocalAnimatesKeyboardInsets.current ? WindowInsets.ime : WindowInsets.imeAnimationTarget
+    let animatesKeyboardInsets = LocalAnimatesKeyboardInsets.current
+    let animatedInsets = WindowInsets.ime
+    let animationSource = WindowInsets.imeAnimationSource
+    let animationTarget = WindowInsets.imeAnimationTarget
     // SKIP INSERT: val isKeyboardVisible = { ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) ?: false }
-    return remember(windowInfo, view, keyboardInsets) {
+    return remember(windowInfo, view, animatesKeyboardInsets, animatedInsets, animationSource, animationTarget) {
         WindowKeyboardInsets(
-            source: keyboardInsets,
+            source: animatesKeyboardInsets ? animatedInsets : SettledKeyboardInsets(animationSource: animationSource, animationTarget: animationTarget),
             state: WindowKeyboardInsetsState.forWindow(view.rootView),
             isWindowFocused: { windowInfo.isWindowFocused },
             isKeyboardVisible: isKeyboardVisible
@@ -78,6 +83,47 @@ let LocalAnimatesKeyboardInsets: ProvidableCompositionLocal<Bool> = staticCompos
 /// - Returns: The union of system bars, display cutouts and this window's keyboard insets.
 @Composable func windowSafeDrawingInsets() -> WindowInsets {
     WindowInsets.systemBars.union(windowKeyboardInsets()).union(WindowInsets.displayCutout)
+}
+
+/// Keyboard insets that never exceed the keyboard's position before or after its current animation.
+///
+/// While the keyboard shows, the smaller side is where it started, so content stays in place as the
+/// keyboard slides over it and resizes once the keyboard lands. While it hides, the smaller side is
+/// where it ends, so content expands at the start and the keyboard slides away over it. Neither value
+/// changes during the animation, so readers are not invalidated on every frame.
+final class SettledKeyboardInsets: WindowInsets {
+    private let animationSource: WindowInsets
+    private let animationTarget: WindowInsets
+
+    /// Creates insets bounded by both ends of the keyboard animation.
+    ///
+    /// - Parameters:
+    ///   - animationSource: The keyboard insets at the start of the current animation.
+    ///   - animationTarget: The keyboard insets at the end of the current animation.
+    init(animationSource: WindowInsets, animationTarget: WindowInsets) {
+        self.animationSource = animationSource
+        self.animationTarget = animationTarget
+    }
+
+    /// Returns the smaller left inset of the animation's start and end.
+    override func getLeft(density: Density, layoutDirection: LayoutDirection) -> Int {
+        return min(animationSource.getLeft(density, layoutDirection), animationTarget.getLeft(density, layoutDirection))
+    }
+
+    /// Returns the smaller top inset of the animation's start and end.
+    override func getTop(density: Density) -> Int {
+        return min(animationSource.getTop(density), animationTarget.getTop(density))
+    }
+
+    /// Returns the smaller right inset of the animation's start and end.
+    override func getRight(density: Density, layoutDirection: LayoutDirection) -> Int {
+        return min(animationSource.getRight(density, layoutDirection), animationTarget.getRight(density, layoutDirection))
+    }
+
+    /// Returns the smaller bottom inset of the animation's start and end.
+    override func getBottom(density: Density) -> Int {
+        return min(animationSource.getBottom(density), animationTarget.getBottom(density))
+    }
 }
 
 /// Retains keyboard geometry for all readers belonging to the same window.
@@ -107,7 +153,7 @@ final class WindowKeyboardInsetsState {
 /// Keeps keyboard geometry local to its window while allowing its keyboard to finish disappearing.
 final class WindowKeyboardInsets: WindowInsets {
 
-    private let source: WindowInsets
+    let source: WindowInsets
     private let isWindowFocused: () -> Bool
     private let isKeyboardVisible: () -> Bool
 
