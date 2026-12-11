@@ -22,9 +22,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.toSize
 
 /// The root of a presentation, such as the root presentation or a sheet.
 /// - Parameter animatesKeyboardInsets: Whether content follows the keyboard's animation frame by frame.
@@ -40,6 +43,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 
 @Composable private func PresentationRootContent(defaultColorScheme: ColorScheme?, backgroundColor: Color?, systemBarEdges: Edge.Set, context: ComposeContext, content: @Composable (ComposeContext) -> Void) {
     launchUIApplicationActivity()
+
+    let animatesKeyboardInsets = LocalAnimatesKeyboardInsets.current
 
     let preferredColorScheme = rememberSaveable(stateSaver: context.stateSaver as! Saver<Preference<PreferredColorScheme>, Any>) { mutableStateOf(Preference<PreferredColorScheme>(key: PreferredColorSchemePreferenceKey.self)) }
     let preferredColorSchemeCollector = PreferenceCollector<PreferredColorScheme>(key: PreferredColorSchemePreferenceKey.self, state: preferredColorScheme)
@@ -63,9 +68,21 @@ import androidx.compose.ui.platform.LocalLayoutDirection
             }
             // Resolve adaptive colors under this presentation's preferred color scheme.
             rootModifier = rootModifier.background((backgroundColor ?? Color.background).colorImpl())
-                .onGloballyPositionedInWindow {
+            if animatesKeyboardInsets {
+                rootModifier = rootModifier.onGloballyPositionedInWindow {
                     presentationBounds.value = $0
                 }
+            } else {
+                // A sheet's content runs under the keyboard while it moves, past the bounds of the modal that
+                // holds it. Unclipped bounds stay the same for the whole animation, so the safe area and
+                // everything that reads it are not recomposed on each frame.
+                rootModifier = rootModifier.onGloballyPositioned {
+                    let bounds = Rect(offset: $0.positionInWindow(), size: $0.size.toSize())
+                    if bounds != Rect.Zero {
+                        presentationBounds.value = bounds
+                    }
+                }
+            }
             Box(modifier: rootModifier) {
                 guard presentationBounds.value != Rect.Zero else {
                     return

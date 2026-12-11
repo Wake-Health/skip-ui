@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
@@ -221,7 +222,10 @@ private let AlertDialogMaxWidth: Dp = 560.dp
             }
 
             let clipShape = RoundedCornerShape(topStart: isFullScreen ? 0.dp : overlayPresentationCornerRadius.dp, topEnd: isFullScreen ? 0.dp : overlayPresentationCornerRadius.dp)
-            let contentModifier = Modifier.weight(Float(1.0)).clip(clipShape)
+            var contentModifier = Modifier.weight(Float(1.0)).clip(clipShape)
+            if !animatesKeyboardInsets {
+                contentModifier = contentModifier.restoringKeyboardAnimationHeight(animatedInsets: WindowInsets.ime, settledInsets: windowKeyboardInsets(), density: LocalDensity.current)
+            }
             Box(modifier: interactiveDismissDisabled ? contentModifier.nestedScroll(DisableScrollToDismissConnection()) : contentModifier) {
                 // Place outside of PresentationRoot recomposes
                 let stateSaver = remember { ComposeStateSaver() }
@@ -264,6 +268,37 @@ private let AlertDialogMaxWidth: Dp = 560.dp
             if wasPresented.value {
                 wasPresented.value = false
                 onDismissState.value?()
+            }
+        }
+    }
+}
+
+extension Modifier {
+    /// Gives back the height that `ModalBottomSheet` takes from its content while the keyboard animates.
+    ///
+    /// Material pads the whole modal by the animated keyboard inset, so without this the sheet's content
+    /// would shrink and relayout on every frame of the keyboard animation. The content is measured as
+    /// tall as the settled keyboard inset allows and runs under the keyboard while it moves; the reported
+    /// size still follows the modal, so clipping keeps the content above the keyboard.
+    ///
+    /// - Parameters:
+    ///   - animatedInsets: The keyboard insets Material pads the modal by.
+    ///   - settledInsets: The keyboard insets the sheet's presentation follows.
+    ///   - density: The density used to resolve the insets.
+    func restoringKeyboardAnimationHeight(animatedInsets: WindowInsets, settledInsets: WindowInsets, density: Density) -> Modifier {
+        return self.layout { measurable, constraints in
+            let animationHeight = max(0, animatedInsets.getBottom(density) - settledInsets.getBottom(density))
+            guard animationHeight > 0 && constraints.hasBoundedHeight else {
+                let placeable = measurable.measure(constraints)
+                return layout(width: placeable.width, height: placeable.height) {
+                    placeable.place(x: 0, y: 0)
+                }
+            }
+
+            let height = constraints.maxHeight + animationHeight
+            let placeable = measurable.measure(constraints.copy(minHeight: height, maxHeight: height))
+            return layout(width: placeable.width, height: constraints.maxHeight) {
+                placeable.place(x: 0, y: 0)
             }
         }
     }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.TextField
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.testTag
@@ -74,14 +75,16 @@ class SheetPresentationTests {
         org.junit.Assume.assumeFalse(android.os.Build.FINGERPRINT.contains("robolectric"))
     }
 
-    private fun install(fullScreen: Boolean = false) {
+    private fun install(fullScreen: Boolean = false, animatesKeyboardInsets: Boolean = true) {
         rule.setContent {
             MaterialTheme {
                 Box(Modifier.fillMaxSize().background(ComposeColor(0xFF24344B))) {
                     Text("Sheet clipping reproduction", color = ComposeColor.White,
                         modifier = Modifier.padding(24.dp))
-                    SheetPresentation(Binding(get = { presented.value }, set = { presented.value = it }),
-                        fullScreen, ComposeContext(), { configuredContent() }, { dismissals.incrementAndGet() })
+                    CompositionLocalProvider(LocalAnimatesKeyboardInsets provides animatesKeyboardInsets) {
+                        SheetPresentation(Binding(get = { presented.value }, set = { presented.value = it }),
+                            fullScreen, ComposeContext(), { configuredContent() }, { dismissals.incrementAndGet() })
+                    }
                 }
             }
         }
@@ -293,6 +296,28 @@ class SheetPresentationTests {
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         rule.waitForIdle()
         assertFalse(presented.value)
+    }
+
+    // The keyboard animation lasts about 20 frames; content following it would recompose on each one.
+    @Test fun settledKeyboardInsetsDoNotRecomposeSheetEveryFrame() {
+        mode.value = "input"
+        detent.value = PresentationDetent.large
+        install(animatesKeyboardInsets = false)
+        val before = compositions.get()
+        rule.onNodeWithTag("input").performClick()
+        rule.waitForIdle()
+        Thread.sleep(600)
+        rule.waitForIdle()
+        val shown = compositions.get() - before
+        assertTrue("Sheet content recomposed $shown times while the keyboard showed", shown <= 4)
+        assertHeaderVisible("settled-keyboard-shown")
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        rule.waitForIdle()
+        Thread.sleep(600)
+        rule.waitForIdle()
+        val hidden = compositions.get() - before - shown
+        assertTrue("Sheet content recomposed $hidden times while the keyboard hid", hidden <= 4)
+        assertTrue("First Back should hide the keyboard", presented.value)
     }
 
     @Test fun nestedSheetDismissalPreservesParent() {

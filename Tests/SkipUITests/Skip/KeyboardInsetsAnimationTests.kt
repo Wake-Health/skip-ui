@@ -3,12 +3,20 @@
 package skip.ui
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -67,5 +75,29 @@ class KeyboardInsetsAnimationTests {
         }
         rule.waitForIdle()
         assertEquals(false, sheetAnimates)
+    }
+
+    @Test fun sheetContentKeepsItsHeightWhileKeyboardAnimates() {
+        val (modalHeight, contentHeight) = measureSheetContent(animatedBottom = 120, settledBottom = 0)
+        rule.runOnIdle { assertEquals(modalHeight + 120, contentHeight) }
+    }
+
+    @Test fun sheetContentFollowsModalOnceKeyboardSettles() {
+        val (modalHeight, contentHeight) = measureSheetContent(animatedBottom = 120, settledBottom = 120)
+        rule.runOnIdle { assertEquals(modalHeight, contentHeight) }
+    }
+
+    private fun measureSheetContent(animatedBottom: Int, settledBottom: Int): Pair<Int, Int> {
+        var modalHeight = 0
+        var contentHeight = 0
+        rule.setContent {
+            Box(Modifier.fillMaxWidth().height(200.dp).onSizeChanged { modalHeight = it.height }
+                .restoringKeyboardAnimationHeight(animatedInsets = WindowInsets(0, 0, 0, animatedBottom),
+                    settledInsets = WindowInsets(0, 0, 0, settledBottom), density = LocalDensity.current)) {
+                Box(Modifier.fillMaxSize().onSizeChanged { contentHeight = it.height })
+            }
+        }
+        rule.waitForIdle()
+        return Pair(modalHeight, contentHeight)
     }
 }
