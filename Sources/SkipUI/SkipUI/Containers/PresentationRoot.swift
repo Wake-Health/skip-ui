@@ -114,6 +114,13 @@ import androidx.compose.ui.unit.toSize
                     // SubcomposeLayout-based components is unsupported in Compose
                     $0.set_layoutScrollAxes(Axis.Set(rawValue: 0))
                     $0.set_scrollAxes(Axis.Set(rawValue: 0))
+                    // The presenting container's flexible sizing must not leak in either. Content that fills
+                    // the presentation would report itself to that container, which would then stay
+                    // sized to fill after the presentation is dismissed
+                    $0.set_flexibleWidth(nil)
+                    $0.set_flexibleHeight(nil)
+                    $0.set_flexibleWidthModifier(nil)
+                    $0.set_flexibleHeightModifier(nil)
                     return ComposeResult.ok
                 } in: {
                     Box(modifier: Modifier.fillMaxSize().padding(safeArea), contentAlignment = androidx.compose.ui.Alignment.Center) {

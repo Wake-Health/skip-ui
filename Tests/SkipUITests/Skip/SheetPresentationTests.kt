@@ -332,6 +332,41 @@ class SheetPresentationTests {
         assertHeaderVisible("nested-dismissed")
     }
 
+    // A container sized to fill inside a scroll view is measured by intrinsic size, so content that
+    // fills a sheet must not mark the container that presents it as filling.
+    @Test fun fillingContentDoesNotResizeThePresentingContainer() {
+        val containerModifiers = mutableListOf<Modifier>()
+        presented.value = false
+        rule.setContent {
+            MaterialTheme {
+                ComposeContainer(scrollAxes = Axis.Set.vertical) { modifier ->
+                    Column(modifier.verticalScroll(rememberScrollState())) {
+                        ComposeContainer { containerModifier ->
+                            SideEffect { containerModifiers.add(containerModifier) }
+                            Column(containerModifier) {
+                                Text("Presenter")
+                                SheetPresentation(Binding(get = { presented.value }, set = { presented.value = it }),
+                                    false, ComposeContext(), {
+                                        ComposeView { context ->
+                                            Box(context.modifier.flexibleWidth(max = Float.flexibleFill)
+                                                .flexibleHeight(max = Float.flexibleFill).testTag("filling"))
+                                        }
+                                    }, null)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        val initial = containerModifiers.last()
+        rule.runOnIdle { presented.value = true }
+        rule.onNodeWithTag("filling").assertIsDisplayed()
+        rule.runOnIdle { presented.value = false }
+        rule.waitForIdle()
+        assertEquals("Presenting a sheet must not change the presenter's sizing", initial, containerModifiers.last())
+    }
+
     @Test fun nativeWebViewSurvivesHeightChanges() {
         mode.value = "native"
         install()
